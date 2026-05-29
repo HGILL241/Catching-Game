@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Catch Game Event PRO</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <style>
+    body {
+      margin: 0;
+      font-family: Arial;
+      color: white;
+      text-align: center;
+      background: url('https://images.unsplash.com/photo-1526406915894-7bcd65f60845') no-repeat center center fixed;
+      background-size: cover;
+    }
+
+    .screen { display: none; padding-top: 40px; }
+
+    button {
+      padding: 12px 20px;
+      margin: 5px;
+      background: #ff9800;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+
+    button:hover { background: #ff5722; }
+
+    canvas {
+      background: #000;
+      border-radius: 12px;
+      margin-top: 20px;
+    }
+
+    h1, h2 {
+      text-shadow: 0 0 10px #fff, 0 0 20px #00ffcc;
+    }
+
+    #timer { font-size: 24px; margin-top: 10px; }
+  </style>
+</head>
+
+<body>
+
+<!-- WELCOME -->
+<div id="welcome" class="screen" style="display:block;">
+  <h1>🎮 Catch Challenge</h1>
+  <button onclick="goToName()">Start</button>
+</div>
+
+<!-- NAME -->
+<div id="nameScreen" class="screen">
+  <h2>Enter Name</h2>
+  <input id="name">
+  <button onclick="startGame()">Play</button>
+</div>
+
+<!-- GAME -->
+<div id="gameScreen" class="screen">
+  <div id="timer">Time: 30</div>
+  <canvas id="game" width="400" height="500"></canvas>
+  <h3 id="score">Score: 0</h3>
+</div>
+
+<!-- GAME OVER -->
+<div id="gameOver" class="screen">
+  <h2>💥 Game Over</h2>
+  <h3 id="finalScore"></h3>
+  <button onclick="restart()">Play Again</button>
+  <button onclick="showLeaderboard()">Leaderboard</button>
+</div>
+
+<!-- LEADERBOARD -->
+<div id="leaderboardScreen" class="screen">
+  <h2>🏆 Top 10 Players</h2>
+  <ul id="leaderboard"></ul>
+  <button onclick="goHome()">Home</button>
+  <button onclick="resetScores()">Reset (Host)</button>
+</div>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+<!-- Confetti -->
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyCGpXx5ubjUZtizrh_PflcDVlfammVpoM8",
+  authDomain: "catch-me-5ea39.firebaseapp.com",
+  projectId: "catch-me-5ea39",
+  storageBucket: "catch-me-5ea39.firebasestorage.app",
+  messagingSenderId: "97322372257",
+  appId: "1:97322372257:web:8d8f3457f814fe791a34e0",
+  measurementId: "G-TPT6W90XDL"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let basket, balls, score, running;
+let speed, timeLeft;
+
+/* 🔊 Sounds */
+const catchSound = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_115b9b91d3.mp3");
+const endSound = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_1a1b77c7c3.mp3");
+
+/* 🎵 Music */
+const music = new Audio("https://cdn.pixabay.com/download/audio/2022/03/15/audio_4f8e6a36c2.mp3");
+music.loop = true;
+
+/* NAVIGATION */
+function hideAll() {
+  document.querySelectorAll(".screen").forEach(s => s.style.display = "none");
+}
+function goToName() {
+  hideAll();
+  document.getElementById("nameScreen").style.display = "block";
+}
+function goHome() {
+  hideAll();
+  document.getElementById("welcome").style.display = "block";
+}
+function showLeaderboard() {
+  hideAll();
+  document.getElementById("leaderboardScreen").style.display = "block";
+  loadLeaderboard();
+}
+
+/* START GAME */
+function startGame() {
+  hideAll();
+  document.getElementById("gameScreen").style.display = "block";
+
+  basket = { x: 160, y: 450, w: 80 };
+  balls = [];
+  score = 0;
+  speed = 3;
+  timeLeft = 30;
+  running = true;
+
+  music.play();
+
+  spawnLoop = setInterval(spawnBall, 700);
+  startTimer();
+  update();
+}
+
+/* TIMER */
+function startTimer() {
+  let timer = setInterval(() => {
+    if (!running) { clearInterval(timer); return; }
+
+    timeLeft--;
+    document.getElementById("timer").innerText = "Time: " + timeLeft;
+
+    speed += 0.1;
+
+    if (timeLeft <= 0) {
+      clearInterval(timer);
+      endGame();
+    }
+  }, 1000);
+}
+
+/* BALLS */
+function spawnBall() {
+  if (!running) return;
+  balls.push({ x: Math.random() * 380, y: 0 });
+}
+
+/* GAME LOOP */
+function update() {
+  if (!running) return;
+
+  ctx.clearRect(0, 0, 400, 500);
+
+  ctx.fillStyle = "lime";
+  ctx.fillRect(basket.x, basket.y, basket.w, 10);
+
+  ctx.fillStyle = "red";
+
+  balls.forEach((b, i) => {
+    b.y += speed;
+
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (b.y > 450 && b.x > basket.x && b.x < basket.x + basket.w) {
+      score++;
+      catchSound.currentTime = 0;
+      catchSound.play();
+      balls.splice(i, 1);
+    }
+
+    if (b.y > 500) balls.splice(i, 1);
+  });
+
+  document.getElementById("score").innerText = "Score: " + score;
+
+  requestAnimationFrame(update);
+}
+
+/* CONTROLS */
+canvas.addEventListener("touchmove", e => {
+  const rect = canvas.getBoundingClientRect();
+  basket.x = e.touches[0].clientX - rect.left - 40;
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") basket.x -= 20;
+  if (e.key === "ArrowRight") basket.x += 20;
+});
+
+/* END GAME */
+async function endGame() {
+  running = false;
+  music.pause();
+  endSound.play();
+
+  let name = document.getElementById("name").value || "Player";
+
+  await db.collection("scores").add({
+    name: name,
+    score: score,
+    time: Date.now()
+  });
+
+  document.getElementById("finalScore").innerText = "Score: " + score;
+
+  hideAll();
+  document.getElementById("gameOver").style.display = "block";
+
+  confetti({ particleCount: 200, spread: 80 });
+
+  loadLeaderboard();
+}
+
+/* LEADERBOARD */
+async function loadLeaderboard() {
+  const snap = await db.collection("scores")
+    .orderBy("score", "desc")
+    .limit(10)
+    .get();
+
+  let list = document.getElementById("leaderboard");
+  list.innerHTML = "";
+
+  let rank = 1;
+
+  snap.forEach(doc => {
+    let data = doc.data();
+    let li = document.createElement("li");
+
+    li.innerText = rank + ". " + data.name + " - " + data.score;
+    if (rank === 1) li.style.color = "gold";
+
+    list.appendChild(li);
+    rank++;
+  });
+}
+
+/* AUTO REFRESH */
+setInterval(loadLeaderboard, 5000);
+
+/* HOST RESET */
+function resetScores() {
+  let pass = prompt("Enter host password:");
+
+  if (pass !== "admin123") {
+    alert("Not allowed");
+    return;
+  }
+
+  db.collection("scores").get().then(snapshot => {
+    snapshot.forEach(doc => {
+      db.collection("scores").doc(doc.id).delete();
+    });
+  });
+
+  alert("Leaderboard reset!");
+}
+
+/* RESTART */
+function restart() {
+  startGame();
+}
+</script>
+
+</body>
+</html>
